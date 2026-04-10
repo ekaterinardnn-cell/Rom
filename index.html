@@ -1,0 +1,1072 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>Квест для папы — миньоны, синхронизация, троллинг, многозадачность</title>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            background: linear-gradient(145deg, #fef9f0 0%, #f5ede1 100%);
+            font-family: 'Segoe UI', 'Quicksand', 'Comic Neue', system-ui, sans-serif;
+            min-height: 100vh;
+            padding: 20px;
+            position: relative;
+        }
+
+        /* Рамки миньонов — абсолютное позиционирование (прокручиваются со страницей) */
+        .minion-frame-waving,
+        .minion-frame-standing {
+            position: absolute;
+            background: rgba(255, 250, 235, 0.9);
+            border-radius: 32px;
+            padding: 12px 16px;
+            box-shadow: 0 8px 20px rgba(0,0,0,0.1);
+            border: 2px solid #f5e0c0;
+            backdrop-filter: blur(2px);
+            z-index: 1000;
+            transition: none;
+        }
+        .minion-waving {
+            width: 100px;
+            display: block;
+            cursor: default;
+            animation: wave 2s infinite;
+            transform-origin: 70% 40%;
+        }
+        .minion-standing {
+            width: 80px;
+            display: block;
+        }
+        @keyframes wave {
+            0% { transform: rotate(0deg); }
+            25% { transform: rotate(15deg); }
+            50% { transform: rotate(0deg); }
+            75% { transform: rotate(-10deg); }
+            100% { transform: rotate(0deg); }
+        }
+        @media (max-width: 600px) {
+            .minion-frame-waving { padding: 8px 12px; }
+            .minion-waving { width: 70px; }
+            .minion-frame-standing { padding: 8px 12px; }
+            .minion-standing { width: 55px; }
+        }
+
+        /* Экран входа */
+        .auth-screen {
+            max-width: 500px;
+            margin: 60px auto;
+            background: #fffef8;
+            border-radius: 56px;
+            padding: 40px 30px;
+            text-align: center;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.05);
+            border: 1px solid #ffe0b5;
+        }
+        .auth-screen h2 { font-size: 2rem; color: #e6a57e; margin-bottom: 20px; }
+        .auth-screen input {
+            width: 100%; padding: 14px 20px; border-radius: 60px; border: 1px solid #f1d5b0;
+            font-size: 1rem; margin: 15px 0; text-align: center; background: white;
+        }
+        .auth-btn {
+            background: #f5e0c0; border: none; padding: 12px 24px; border-radius: 60px;
+            font-weight: bold; font-size: 1rem; cursor: pointer; margin: 8px; color: #b47c44;
+        }
+        .auth-btn:active { transform: scale(0.96); }
+
+        /* Главный интерфейс */
+        .main-container {
+            display: none;
+            max-width: 800px;
+            margin: 0 auto;
+            background: #fffef8;
+            border-radius: 56px;
+            padding: 24px;
+            border: 1px solid #f5e0c0;
+            position: relative;
+            z-index: 2;
+        }
+        .header {
+            text-align: center; margin-bottom: 20px; padding-bottom: 12px;
+            border-bottom: 2px solid #f5e5d5;
+        }
+        .header h1 { font-size: 1.8rem; color: #d49c6c; }
+        .role-badge {
+            position: absolute; top: 20px; right: 20px; background: #f5e5d5;
+            padding: 6px 14px; border-radius: 40px; font-size: 0.75rem; font-weight: bold;
+        }
+        .switch-role {
+            background: none; border: none; color: #b47c44; cursor: pointer;
+            margin-left: 10px; text-decoration: underline;
+        }
+        .tabs {
+            display: flex; gap: 12px; background: #fcf3e8; border-radius: 80px;
+            padding: 6px; margin-bottom: 24px;
+        }
+        .tab {
+            flex: 1; text-align: center; padding: 10px; border-radius: 50px;
+            background: transparent; border: none; cursor: pointer; font-weight: 500;
+        }
+        .tab.active { background: #ffeedd; color: #c2854b; }
+        .quest-card {
+            background: #fffef8; border-radius: 48px; padding: 24px; margin-bottom: 20px;
+            border: 3px solid #f5e0c0; box-shadow: 0 12px 24px rgba(0,0,0,0.05);
+        }
+        .badge {
+            background: #f5e5d5; display: inline-block; padding: 4px 16px;
+            border-radius: 40px; font-size: 0.75rem; margin-bottom: 16px;
+        }
+        .task-title {
+            font-size: 1.5rem; margin-bottom: 12px; color: #c2854b;
+            border-left: 4px solid #f1c40f; padding-left: 16px;
+        }
+        .riddle-text {
+            background: #fffbf5; padding: 20px; border-radius: 32px;
+            font-family: monospace; margin: 16px 0; border: 1px solid #f0ddcc;
+            line-height: 1.4;
+        }
+        .answer-area {
+            display: flex; gap: 12px; margin: 20px 0; flex-wrap: wrap;
+        }
+        .answer-area input {
+            flex: 2; padding: 12px 20px; border-radius: 60px;
+            border: 1px solid #f0ddcc; font-size: 1rem;
+        }
+        .answer-area button {
+            background: #ffe0c4; border: none; padding: 12px 28px;
+            border-radius: 60px; cursor: pointer; font-weight: bold;
+        }
+        .feedback { font-size: 0.9rem; margin: 10px 0; }
+        .correct {
+            color: #2e7d32; background: #e8f5e9; padding: 6px 16px;
+            border-radius: 40px; display: inline-block;
+        }
+        .wrong {
+            color: #c62828; background: #ffebee; padding: 6px 16px;
+            border-radius: 40px; display: inline-block;
+        }
+        .nav-buttons {
+            display: flex; gap: 15px; margin: 20px 0;
+        }
+        .nav-btn {
+            flex: 1; background: #f5e5d5; border: none; padding: 12px;
+            border-radius: 60px; cursor: pointer; font-weight: bold;
+        }
+        .nav-btn:disabled { opacity: 0.5; }
+        .progress-bar {
+            background: #f0e2d4; border-radius: 30px; height: 8px; margin: 12px 0;
+        }
+        .progress-fill {
+            width: 0%; height: 100%; background: #f1c40f; border-radius: 30px;
+            transition: width 0.3s;
+        }
+        .progress-text {
+            text-align: right; font-size: 0.7rem; margin-bottom: 12px;
+        }
+        .action-buttons {
+            display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;
+            margin-top: 10px;
+        }
+        .action-btn {
+            background: #ffe0c4; border: none; padding: 8px 18px; border-radius: 40px;
+            cursor: pointer; font-weight: 500; display: inline-flex; align-items: center; gap: 6px;
+        }
+        /* Выдвижное меню организатора */
+        .hamburger {
+            position: fixed;
+            top: 20px;
+            left: 20px;
+            width: 48px;
+            height: 48px;
+            background: #f5e0c0;
+            border-radius: 30px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 28px;
+            cursor: pointer;
+            z-index: 1002;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.05);
+            border: none;
+            color: #b47c44;
+        }
+        .drawer {
+            position: fixed;
+            top: 0;
+            left: -320px;
+            width: 300px;
+            height: 100%;
+            background: #fffef8;
+            border-right: 2px solid #f5e0c0;
+            z-index: 1003;
+            padding: 24px 20px;
+            transition: 0.3s;
+            overflow-y: auto;
+            box-shadow: 4px 0 20px rgba(0,0,0,0.05);
+        }
+        .drawer.open { left: 0; }
+        .drawer h3 {
+            color: #d49c6c; margin-bottom: 20px; border-bottom: 2px solid #ffe0b5;
+            padding-bottom: 8px;
+        }
+        .drawer button {
+            width: 100%; margin: 8px 0; padding: 10px; background: #ffe0c4;
+            border: none; border-radius: 60px; cursor: pointer; font-weight: bold;
+            text-align: left; padding-left: 16px;
+        }
+        .drawer .section {
+            margin-top: 20px; margin-bottom: 10px; font-weight: bold; color: #c2854b;
+        }
+        .players-list {
+            max-height: 200px; overflow-y: auto; margin: 10px 0;
+        }
+        .player-item {
+            background: #f5e5d5; margin: 5px 0; padding: 8px 12px; border-radius: 30px;
+            cursor: pointer; font-size: 0.85rem;
+        }
+        .player-item.selected { background: #f1c40f; color: white; }
+        .demo-card {
+            background: #fef4e8; border-radius: 32px; padding: 12px; margin-top: 10px;
+            font-size: 0.8rem;
+        }
+        /* Плавающее окно наблюдателя (многозадачность) */
+        .observer-window {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            width: 320px;
+            background: #fffef8;
+            border-radius: 32px;
+            border: 2px solid #f1c40f;
+            box-shadow: 0 8px 25px rgba(0,0,0,0.2);
+            z-index: 10000;
+            backdrop-filter: blur(4px);
+            cursor: move;
+            user-select: none;
+            transition: box-shadow 0.2s;
+        }
+        .observer-header {
+            background: #f5e0c0;
+            padding: 10px 12px;
+            border-radius: 28px 28px 0 0;
+            cursor: move;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-weight: bold;
+            color: #b47c44;
+        }
+        .observer-header button {
+            background: none;
+            border: none;
+            font-size: 1.2rem;
+            cursor: pointer;
+            color: #b47c44;
+        }
+        .observer-content {
+            padding: 12px;
+            font-size: 0.85rem;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .observer-content p {
+            margin: 6px 0;
+        }
+
+        .modal {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.5); z-index: 2000; justify-content: center;
+            align-items: center;
+        }
+        .modal-card {
+            background: white; max-width: 500px; width: 90%; padding: 28px;
+            border-radius: 48px; text-align: center; position: relative;
+        }
+        .close {
+            position: absolute; top: 16px; right: 20px; font-size: 28px; cursor: pointer;
+        }
+        .code-area {
+            background: #f5e5d5; padding: 16px; border-radius: 28px; font-family: monospace;
+            font-size: 1.8rem; letter-spacing: 6px; margin: 15px 0;
+        }
+        [contenteditable="true"] {
+            background-color: #fff3e0; outline: 2px solid #f1c40f; border-radius: 20px;
+            padding: 8px 12px; margin: -8px -12px; cursor: text;
+        }
+        footer {
+            text-align: center; font-size: 0.7rem; margin-top: 20px; color: #cbaa82;
+        }
+        .minion-troll-modal {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.7); display: flex; justify-content: center;
+            align-items: center; z-index: 3000; animation: fadeIn 0.3s;
+        }
+        .minion-troll-card {
+            background: #fffef8; border-radius: 64px; padding: 30px 25px; text-align: center;
+            max-width: 350px; width: 85%; border: 4px solid #f1c40f;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.2); animation: bounce 0.4s ease;
+        }
+        .minion-troll-card img { width: 120px; margin-bottom: 15px; border-radius: 30px; }
+        .minion-troll-card p { font-size: 1.2rem; font-weight: bold; color: #2c3e50; margin: 15px 0; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+        @keyframes bounce { 0% { transform: scale(0.8); opacity: 0; } 100% { transform: scale(1); opacity: 1; } }
+    </style>
+</head>
+<body>
+
+<!-- Миньоны в рамках (абсолютное позиционирование) -->
+<div class="minion-frame-waving" id="minionFrameWaving">
+    <img class="minion-waving" id="wavingMinion" src="https://i.pinimg.com/736x/25/d0/f4/25d0f4db67bb7780b98552d48165945a.jpg" alt="машущий миньон" 
+         onerror="this.src='https://cdn-icons-png.flaticon.com/512/3042/3042859.png'">
+</div>
+<div class="minion-frame-standing" id="minionFrameStanding">
+    <img class="minion-standing" id="standingMinion" src="https://i.pinimg.com/736x/6a/2d/70/6a2d70b19318634b9abbb2156ff8cb1f.jpg" alt="стоящий миньон" 
+         onerror="this.src='https://cdn-icons-png.flaticon.com/512/3042/3042857.png'">
+</div>
+
+<!-- Экран выбора роли -->
+<div id="authScreen" class="auth-screen">
+    <h2>🎭 КВЕСТ ДЛЯ ПАПЫ</h2>
+    <input type="text" id="playerNameInput" placeholder="Ваше имя" autocomplete="off">
+    <div>
+        <button id="enterPlayerBtn" class="auth-btn">🎮 ИГРОК</button>
+        <button id="enterOrgBtn" class="auth-btn">🔧 ОРГАНИЗАТОР</button>
+    </div>
+</div>
+
+<!-- Главный контейнер -->
+<div id="mainContainer" class="main-container">
+    <div class="header">
+        <h1>🎂 КВЕСТ ДЛЯ ПАПЫ</h1>
+        <div class="role-badge">
+            <span id="roleLabel"></span>
+            <button id="changeRoleBtn" class="switch-role">(сменить)</button>
+        </div>
+    </div>
+
+    <div class="tabs" id="tabs">
+        <button class="tab active" data-part="0">Часть 1</button>
+        <button class="tab" data-part="1">Часть 2</button>
+        <button class="tab" data-part="2">Часть 3</button>
+    </div>
+
+    <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    <div class="progress-text" id="progressText"></div>
+
+    <div id="questCard" class="quest-card"></div>
+
+    <div class="nav-buttons">
+        <button class="nav-btn" id="prevBtn">◀ Назад</button>
+        <button class="nav-btn" id="nextBtn">Вперёд ▶</button>
+    </div>
+
+    <div id="playerButtons" class="action-buttons"></div>
+</div>
+
+<!-- Гамбургер и выдвижное меню организатора -->
+<button id="hamburgerBtn" class="hamburger" style="display: none;">☰</button>
+<div id="drawer" class="drawer">
+    <h3>👑 ОРГАНИЗАТОР</h3>
+    <button id="resetProgressDrawerBtn">⟳ Сбросить прогресс игрока</button>
+    <button id="editModeDrawerBtn">✎ Режим редактирования заданий</button>
+    <button id="handbookDrawerBtn">📖 Справочник</button>
+    <button id="printQrDrawerBtn">🖨 QR-коды</button>
+    <button id="exportCodeDrawerBtn">📡 Экспорт (6-значный код)</button>
+    <button id="trollPlayerBtn">🎭 Отправить миньона-тролля</button>
+    <button id="observerBtn">👁️ Открыть окно наблюдателя</button>
+    <div class="section">👥 Игроки</div>
+    <div id="playersList" class="players-list"></div>
+    <div class="section">📺 Демонстрация экрана игрока</div>
+    <div id="demoCard" class="demo-card">
+        <p><strong>Имя:</strong> <span id="demoName">-</span></p>
+        <p><strong>Часть:</strong> <span id="demoPart">-</span></p>
+        <p><strong>Задание:</strong> <span id="demoTask">-</span></p>
+        <p><strong>Шифр:</strong> <span id="demoRiddle">-</span></p>
+        <p><strong>Прогресс:</strong> <span id="demoProgress">-</span></p>
+    </div>
+</div>
+
+<!-- Модальные окна -->
+<div id="handbookModal" class="modal"><div class="modal-card"><span class="close closeHandbook">&times;</span>
+    <h3>📖 СПРАВОЧНИК</h3>
+    <p><b>Алфавит А=1...Я=33</b><br>А1 Б2 В3 Г4 Д5 Е6 Ё7 Ж8 З9 И10 Й11 К12 Л13 М14 Н15 О16 П17 Р18 С19 Т20 У21 Ф22 Х23 Ц24 Ч25 Ш26 Щ27 Ъ28 Ы29 Ь30 Э31 Ю32 Я33</p>
+    <p><b>ASCII двоичный:</b> 01100001=a ...</p>
+    <p><b>Цезарь, Виженер, Атбаш</b> — стандартные шифры.</p>
+</div></div>
+<div id="printModal" class="modal"><div class="modal-card"><span class="close closePrint">&times;</span>
+    <h3>QR-коды для печати</h3><div id="qrPrintContainer"></div>
+</div></div>
+<div id="exportModal" class="modal"><div class="modal-card"><span class="close closeExport">&times;</span>
+    <h3>📡 Экспорт (6-значный код)</h3>
+    <button id="genCodeBtn" class="action-btn">🔢 Сгенерировать код</button>
+    <div id="codeDisplay" class="code-area" style="display: none;"></div>
+    <p style="margin-top:12px;">Код действует 1 час. Передайте его игроку.</p>
+</div></div>
+<div id="importModal" class="modal"><div class="modal-card"><span class="close closeImport">&times;</span>
+    <h3>📲 Синхронизация</h3>
+    <p>Введите 6-значный код от организатора</p>
+    <input type="text" id="syncCodeInput" maxlength="6" placeholder="Например: A3F5B9" style="width:100%; padding:12px; border-radius:60px; text-align:center; font-size:1.2rem;">
+    <button id="applySyncBtn" class="action-btn" style="margin-top:15px;">Применить</button>
+</div></div>
+<div id="congratsModal" class="modal"><div class="modal-card">
+    <span class="close closeCongrats">&times;</span>
+    <div style="font-size:1.5rem; line-height:1.4; margin:20px 0;">
+        <p>🎉 Папа, мы тебя очень любим и очень хотим, чтобы ты был счастлив в этот особенный день, твой юбилей. 🎂</p>
+        <p style="margin-top:15px;">Желаем тебе счастья, здоровья и много чудесных воспоминаний. С днём рождения!</p>
+    </div>
+    <div style="font-size:3rem; margin:15px 0;">🎈🎁</div>
+    <audio id="birthdayAudio" src="https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3" preload="auto"></audio>
+    <button id="playMusicBtn" class="action-btn">🔊 Музыка</button>
+</div></div>
+
+<script>
+    // ---------- ДАННЫЕ ЗАДАНИЙ ----------
+    const DEFAULT_TASKS = {
+        0: [
+            { title: "Загадка лагуны 1", riddle: "Числовой код: 26 1 18 10 12 (А=1...) - щ +ш", answer: "шарик" },
+            { title: "Загадка лагуны 2", riddle: "Анаграмма: 'ДОК ЛАВКА'", answer: "кладовка" },
+            { title: "Загадка лагуны 3", riddle: "Цезарь (сдвиг +3): 'Корпсорлп'", answer: "холодильник" },
+            { title: "Загадка лагуны 4", riddle: "Уравнение: (x-15)(x-1)(x-3)(x-10)(x-5)=0", answer: "диван" },
+            { title: "Загадка лагуны 5", riddle: "Перевёртыш: 'анитраж' -ж +к", answer: "картина" }
+        ],
+        1: [
+            { title: "Загадка рифа 1", riddle: "Атбаш: 'цфэрпям'", answer: "тапочки" },
+            { title: "Загадка рифа 2", riddle: "Акростих: Полка, Ручка, Игла, Холст, Веник, Абажур, Тряпка, Кран, Апельсин", answer: "прихватка" },
+            { title: "Загадка рифа 3", riddle: "Бинарный: 01110110 01100001 01101110 01101110 01100001", answer: "ванна" },
+            { title: "Загадка рифа 4", riddle: "Корни: √361, √144, √1, √484", answer: "шкаф" },
+            { title: "Загадка рифа 5", riddle: "Виженер, ключ 'ДР': 'ЦХПХЁЩЛЯФ'", answer: "телевизор" }
+        ],
+        2: [
+            { title: "Загадка острова 1", riddle: "Палиндром: 'Alaip' → наоборот", answer: "зонтик" },
+            { title: "Загадка острова 2", riddle: "Имя задом наперёд: 'ЯНЮТАК'", answer: "катюня" },
+            { title: "Загадка острова 3", riddle: "Ребус: 'КО' + 'ВР' + 'ИК' (убрать первую букву)", answer: "коврик" },
+            { title: "Загадка острова 4", riddle: "Большой, любит цветы, открывается вид", answer: "балкон" },
+            { title: "Загадка острова 5", riddle: "Анаграмма: 'РЕДВЬ'", answer: "дверь" }
+        ]
+    };
+
+    let tasksData = JSON.parse(JSON.stringify(DEFAULT_TASKS));
+    let progress = { 0: 1, 1: 1, 2: 1 };
+    let answerStatus = {};
+    let scannedForTask = {};
+    let currentPart = 0, currentTask = 0;
+    let currentRole = null;
+    let playerName = "";
+    let html5QrScanner = null;
+    let selectedPlayerId = null;
+    let playersDB = {};
+    let exportCodes = {};
+    let editMode = false;
+    let observerWindow = null;
+
+    // Позиции миньонов
+    let minionPositions = {
+        waving: { top: 20, left: 20 },
+        standing: { bottom: 20, right: 20 }
+    };
+
+    function loadMinionPositions() {
+        const saved = localStorage.getItem("minion_positions_absolute");
+        if (saved) {
+            try {
+                const pos = JSON.parse(saved);
+                if (pos.waving) minionPositions.waving = pos.waving;
+                if (pos.standing) minionPositions.standing = pos.standing;
+            } catch(e) {}
+        }
+        applyMinionPositions();
+    }
+    function applyMinionPositions() {
+        const wavingFrame = document.getElementById('minionFrameWaving');
+        const standingFrame = document.getElementById('minionFrameStanding');
+        if (wavingFrame) {
+            wavingFrame.style.top = minionPositions.waving.top + 'px';
+            wavingFrame.style.left = minionPositions.waving.left + 'px';
+        }
+        if (standingFrame) {
+            standingFrame.style.bottom = minionPositions.standing.bottom + 'px';
+            standingFrame.style.right = minionPositions.standing.right + 'px';
+        }
+    }
+    function saveMinionPositions() {
+        localStorage.setItem("minion_positions_absolute", JSON.stringify(minionPositions));
+    }
+    function resetMinionPositions() {
+        minionPositions = { waving: { top: 20, left: 20 }, standing: { bottom: 20, right: 20 } };
+        applyMinionPositions();
+        saveMinionPositions();
+        alert("Позиции миньонов сброшены.");
+    }
+
+    // Перетаскивание рамок (только для организатора)
+    let isDragging = false, currentDragFrame = null, dragStart = { x: 0, y: 0, startTop: 0, startLeft: 0, startBottom: 0, startRight: 0 };
+    function makeFramesDraggable(enable) {
+        const frames = [document.getElementById('minionFrameWaving'), document.getElementById('minionFrameStanding')];
+        frames.forEach(frame => {
+            if (!frame) return;
+            if (enable) {
+                frame.style.cursor = 'grab';
+                frame.addEventListener('mousedown', onDragStart);
+                frame.addEventListener('touchstart', onDragStart, { passive: false });
+            } else {
+                frame.style.cursor = 'default';
+                frame.removeEventListener('mousedown', onDragStart);
+                frame.removeEventListener('touchstart', onDragStart);
+            }
+        });
+    }
+    function onDragStart(e) {
+        if (currentRole !== 'organizer') return;
+        const target = e.target.closest('.minion-frame-waving, .minion-frame-standing');
+        if (!target) return;
+        e.preventDefault();
+        currentDragFrame = target;
+        isDragging = true;
+        const clientX = e.clientX ?? e.touches[0].clientX;
+        const clientY = e.clientY ?? e.touches[0].clientY;
+        dragStart.x = clientX;
+        dragStart.y = clientY;
+        if (target.classList.contains('minion-frame-waving')) {
+            dragStart.startTop = parseFloat(target.style.top);
+            dragStart.startLeft = parseFloat(target.style.left);
+        } else {
+            dragStart.startBottom = parseFloat(target.style.bottom);
+            dragStart.startRight = parseFloat(target.style.right);
+        }
+        document.addEventListener('mousemove', onDragMove);
+        document.addEventListener('mouseup', onDragEnd);
+        document.addEventListener('touchmove', onDragMove, { passive: false });
+        document.addEventListener('touchend', onDragEnd);
+        target.style.cursor = 'grabbing';
+    }
+    function onDragMove(e) {
+        if (!isDragging || !currentDragFrame) return;
+        e.preventDefault();
+        const clientX = e.clientX ?? e.touches[0].clientX;
+        const clientY = e.clientY ?? e.touches[0].clientY;
+        const dx = clientX - dragStart.x;
+        const dy = clientY - dragStart.y;
+        if (currentDragFrame.classList.contains('minion-frame-waving')) {
+            let newTop = dragStart.startTop + dy;
+            let newLeft = dragStart.startLeft + dx;
+            newTop = Math.min(Math.max(newTop, 5), window.innerHeight - currentDragFrame.offsetHeight - 5);
+            newLeft = Math.min(Math.max(newLeft, 5), window.innerWidth - currentDragFrame.offsetWidth - 5);
+            currentDragFrame.style.top = newTop + 'px';
+            currentDragFrame.style.left = newLeft + 'px';
+            minionPositions.waving = { top: newTop, left: newLeft };
+        } else {
+            let newBottom = dragStart.startBottom - dy;
+            let newRight = dragStart.startRight - dx;
+            newBottom = Math.min(Math.max(newBottom, 5), window.innerHeight - currentDragFrame.offsetHeight - 5);
+            newRight = Math.min(Math.max(newRight, 5), window.innerWidth - currentDragFrame.offsetWidth - 5);
+            currentDragFrame.style.bottom = newBottom + 'px';
+            currentDragFrame.style.right = newRight + 'px';
+            minionPositions.standing = { bottom: newBottom, right: newRight };
+        }
+        saveMinionPositions();
+    }
+    function onDragEnd() {
+        if (!isDragging) return;
+        isDragging = false;
+        if (currentDragFrame) currentDragFrame.style.cursor = 'grab';
+        currentDragFrame = null;
+        document.removeEventListener('mousemove', onDragMove);
+        document.removeEventListener('mouseup', onDragEnd);
+        document.removeEventListener('touchmove', onDragMove);
+        document.removeEventListener('touchend', onDragEnd);
+    }
+
+    // Окно наблюдателя (многозадачность)
+    function createObserverWindow() {
+        if (observerWindow) { observerWindow.style.display = 'flex'; return; }
+        const win = document.createElement('div');
+        win.className = 'observer-window';
+        win.innerHTML = `
+            <div class="observer-header">
+                <span>👀 Наблюдатель (игрок)</span>
+                <button id="closeObserverBtn">✖</button>
+            </div>
+            <div class="observer-content">
+                <p><strong>Имя:</strong> <span id="obsName">-</span></p>
+                <p><strong>Часть:</strong> <span id="obsPart">-</span></p>
+                <p><strong>Задание:</strong> <span id="obsTask">-</span></p>
+                <p><strong>Шифр:</strong> <span id="obsRiddle">-</span></p>
+                <p><strong>Прогресс:</strong> <span id="obsProgress">-</span></p>
+            </div>
+        `;
+        document.body.appendChild(win);
+        observerWindow = win;
+        // Перетаскивание окна
+        let isMoving = false, moveStart = { x: 0, y: 0, left: 0, top: 0 };
+        const header = win.querySelector('.observer-header');
+        header.addEventListener('mousedown', (e) => {
+            if (e.target === header || header.contains(e.target)) {
+                isMoving = true;
+                moveStart.x = e.clientX;
+                moveStart.y = e.clientY;
+                const rect = win.getBoundingClientRect();
+                moveStart.left = rect.left;
+                moveStart.top = rect.top;
+                win.style.cursor = 'grabbing';
+                e.preventDefault();
+            }
+        });
+        document.addEventListener('mousemove', (e) => {
+            if (!isMoving) return;
+            const dx = e.clientX - moveStart.x;
+            const dy = e.clientY - moveStart.y;
+            win.style.left = (moveStart.left + dx) + 'px';
+            win.style.top = (moveStart.top + dy) + 'px';
+            win.style.right = 'auto';
+            win.style.bottom = 'auto';
+        });
+        document.addEventListener('mouseup', () => { isMoving = false; win.style.cursor = 'move'; });
+        win.querySelector('#closeObserverBtn').onclick = () => { win.style.display = 'none'; };
+        // Обновление данных наблюдателя
+        function updateObserver() {
+            if (!observerWindow || observerWindow.style.display === 'none') return;
+            const p = selectedPlayerId ? playersDB[selectedPlayerId] : null;
+            if (p) {
+                document.getElementById('obsName').innerText = p.name || "?";
+                const prog = p.progress || {0:1,1:1,2:1};
+                const part = currentPart;
+                document.getElementById('obsPart').innerText = `${part+1}`;
+                document.getElementById('obsTask').innerText = `${(prog[part]||1)}/5`;
+                const taskData = tasksData[part]?.[(prog[part]||1)-1];
+                document.getElementById('obsRiddle').innerText = taskData ? taskData.riddle : "-";
+                document.getElementById('obsProgress').innerText = `${prog[part]||1}/5`;
+            } else {
+                document.getElementById('obsName').innerText = "Не выбран";
+            }
+        }
+        setInterval(updateObserver, 1000);
+        updateObserver();
+    }
+
+    // ---------- Остальные функции (синхронизация, прогресс, роли) ----------
+    function loadAllData() {
+        const savedTasks = localStorage.getItem("quest_tasks");
+        if (savedTasks) tasksData = JSON.parse(savedTasks);
+        const savedPlayers = localStorage.getItem("quest_players");
+        if (savedPlayers) playersDB = JSON.parse(savedPlayers);
+        const savedCodes = localStorage.getItem("quest_export_codes");
+        if (savedCodes) exportCodes = JSON.parse(savedCodes);
+        const role = localStorage.getItem("quest_current_role");
+        if (role === "player") {
+            const pid = localStorage.getItem("quest_current_playerId");
+            if (pid && playersDB[pid]) {
+                playerName = playersDB[pid].name;
+                progress = playersDB[pid].progress || {0:1,1:1,2:1};
+                answerStatus = playersDB[pid].answerStatus || {};
+                scannedForTask = playersDB[pid].scannedForTask || {};
+            } else {
+                playerName = localStorage.getItem("quest_playerName") || "Гость";
+            }
+        }
+    }
+    function saveTasks() { localStorage.setItem("quest_tasks", JSON.stringify(tasksData)); }
+    function savePlayers() { localStorage.setItem("quest_players", JSON.stringify(playersDB)); }
+    function saveExportCodes() { localStorage.setItem("quest_export_codes", JSON.stringify(exportCodes)); }
+    function saveCurrentPlayerState() {
+        if (currentRole === "player" && playerName) {
+            let pid = localStorage.getItem("quest_current_playerId");
+            if (!pid) {
+                pid = "player_" + Date.now() + "_" + Math.random().toString(36).substr(2,6);
+                localStorage.setItem("quest_current_playerId", pid);
+            }
+            playersDB[pid] = { name: playerName, progress, answerStatus, scannedForTask, lastSeen: Date.now() };
+            savePlayers();
+        }
+    }
+    function generateCode() {
+        const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ0123456789";
+        let code = "";
+        for (let i = 0; i < 6; i++) code += chars[Math.floor(Math.random() * chars.length)];
+        return code;
+    }
+    function exportSettingsToCode() {
+        const data = { tasks: tasksData };
+        const jsonStr = JSON.stringify(data);
+        const code = generateCode();
+        exportCodes[code] = { data: jsonStr, timestamp: Date.now() };
+        saveExportCodes();
+        return code;
+    }
+    function importSettingsFromCode(code) {
+        const entry = exportCodes[code];
+        if (!entry) { alert("Неверный код или код устарел."); return false; }
+        if (Date.now() - entry.timestamp > 3600000) {
+            delete exportCodes[code];
+            saveExportCodes();
+            alert("Код устарел (действует 1 час).");
+            return false;
+        }
+        try {
+            const imported = JSON.parse(entry.data);
+            if (imported.tasks) tasksData = imported.tasks;
+            saveTasks();
+            renderCurrentTask();
+            alert("Настройки успешно импортированы!");
+            return true;
+        } catch(e) { alert("Ошибка импорта"); return false; }
+    }
+    function sendMinionTroll(message) {
+        if (!selectedPlayerId) { alert("Выберите игрока из списка!"); return; }
+        localStorage.setItem("quest_troll_message_" + selectedPlayerId, JSON.stringify({ text: message, timestamp: Date.now() }));
+        if (currentRole === 'player') checkAndShowTroll();
+    }
+    function checkAndShowTroll() {
+        if (!selectedPlayerId) return;
+        const trollData = localStorage.getItem("quest_troll_message_" + selectedPlayerId);
+        if (trollData) {
+            try {
+                const data = JSON.parse(trollData);
+                const lastShown = localStorage.getItem("quest_troll_last_shown_" + selectedPlayerId);
+                if (!lastShown || Date.now() - parseInt(lastShown) > 2000) {
+                    showTrollModal(data.text);
+                    localStorage.setItem("quest_troll_last_shown_" + selectedPlayerId, Date.now().toString());
+                    localStorage.removeItem("quest_troll_message_" + selectedPlayerId);
+                }
+            } catch(e) {}
+        }
+    }
+    function showTrollModal(message) {
+        const modalDiv = document.createElement('div');
+        modalDiv.className = 'minion-troll-modal';
+        modalDiv.innerHTML = `
+            <div class="minion-troll-card">
+                <img src="https://i.pinimg.com/736x/3a/1f/6f/3a1f6f335f2d9ffa6bf35acd79d59096.jpg" alt="миньон">
+                <p>${escapeHtml(message)}</p>
+                <button id="closeTrollBtn" style="background:#f1c40f; border:none; padding:8px 20px; border-radius:40px; cursor:pointer;">Закрыть</button>
+            </div>
+        `;
+        document.body.appendChild(modalDiv);
+        const closeBtn = modalDiv.querySelector('#closeTrollBtn');
+        const closeModal = () => modalDiv.remove();
+        closeBtn.addEventListener('click', closeModal);
+        setTimeout(closeModal, 5000);
+    }
+    function renderCurrentTask() {
+        const task = tasksData[currentPart][currentTask];
+        const isUnlocked = (currentTask < progress[currentPart]);
+        const cardDiv = document.getElementById("questCard");
+        let lockHtml = '';
+        if (!isUnlocked && currentRole === 'player') lockHtml = '<div class="feedback wrong">🔒 Заблокировано. Отсканируйте QR-код.</div>';
+        const feedbackKey = `${currentPart}_${currentTask}`;
+        let fbHtml = '';
+        if (answerStatus[feedbackKey] === true) fbHtml = '<div class="feedback correct">✅ Шифр разгадан! Теперь отсканируйте QR.</div>';
+        else if (answerStatus[feedbackKey] === false) fbHtml = '<div class="feedback wrong">❌ Неверно, попробуйте снова.</div>';
+        const titleEditable = (editMode && currentRole === 'organizer') ? 'contenteditable="true"' : '';
+        const riddleEditable = (editMode && currentRole === 'organizer') ? 'contenteditable="true"' : '';
+        cardDiv.innerHTML = `
+            <div class="badge">Часть ${currentPart+1} · Задание ${currentTask+1}</div>
+            <div class="task-title" ${titleEditable} id="editableTitle">${escapeHtml(task.title)}</div>
+            <div class="riddle-text" ${riddleEditable} id="editableRiddle">${escapeHtml(task.riddle)}</div>
+            <div class="answer-area">
+                <input type="text" id="answerInput" placeholder="Ваш ответ...">
+                <button id="checkBtn">Проверить</button>
+            </div>
+            <div id="fbArea">${fbHtml}</div>
+            ${lockHtml}
+        `;
+        if (currentRole === 'player') {
+            const checkBtn = document.getElementById("checkBtn");
+            const ansInput = document.getElementById("answerInput");
+            checkBtn.onclick = () => {
+                const userAns = ansInput.value.trim().toLowerCase();
+                if (userAns === task.answer.toLowerCase()) {
+                    answerStatus[feedbackKey] = true;
+                    document.getElementById("fbArea").innerHTML = '<div class="feedback correct">✅ Верно! Теперь отсканируйте QR.</div>';
+                    saveCurrentPlayerState();
+                } else {
+                    answerStatus[feedbackKey] = false;
+                    document.getElementById("fbArea").innerHTML = '<div class="feedback wrong">❌ Неверно, попробуйте снова.</div>';
+                    saveCurrentPlayerState();
+                }
+            };
+        }
+        if (editMode && currentRole === 'organizer') {
+            const titleElem = document.getElementById("editableTitle");
+            const riddleElem = document.getElementById("editableRiddle");
+            if (titleElem && riddleElem) {
+                const saveChanges = () => {
+                    tasksData[currentPart][currentTask].title = titleElem.innerText.trim() || "Без названия";
+                    tasksData[currentPart][currentTask].riddle = riddleElem.innerText.trim() || "Загадка";
+                    saveTasks();
+                };
+                titleElem.addEventListener("blur", saveChanges);
+                riddleElem.addEventListener("blur", saveChanges);
+            }
+        }
+        updateNavButtons();
+        updateProgress();
+    }
+    function updateNavButtons() {
+        const prev = document.getElementById("prevBtn"), next = document.getElementById("nextBtn");
+        prev.disabled = (currentTask === 0);
+        if (currentRole === 'organizer') next.disabled = (currentTask === 4);
+        else next.disabled = (currentTask + 1 >= progress[currentPart]);
+    }
+    function updateProgress() {
+        const unlocked = progress[currentPart];
+        const percent = (unlocked / 5) * 100;
+        document.getElementById("progressFill").style.width = percent + "%";
+        document.getElementById("progressText").innerText = `Открыто: ${unlocked} из 5`;
+    }
+    function changeTask(delta) {
+        let newIdx = currentTask + delta;
+        if (newIdx < 0 || newIdx > 4) return;
+        if (currentRole === 'organizer' || newIdx < progress[currentPart]) {
+            currentTask = newIdx;
+            renderCurrentTask();
+        } else alert("Сначала отсканируйте QR-ключ.");
+    }
+    function setPart(part) {
+        currentPart = part;
+        currentTask = Math.min(progress[part]-1, 4);
+        if(currentTask<0) currentTask=0;
+        renderCurrentTask();
+        document.querySelectorAll(".tab").forEach((btn,idx)=>{ if(idx==currentPart) btn.classList.add("active"); else btn.classList.remove("active"); });
+        updateProgress();
+    }
+    function resetProgress() {
+        if(confirm("Сбросить прогресс текущего игрока?")){
+            progress = { 0: 1, 1: 1, 2: 1 };
+            answerStatus = {};
+            scannedForTask = {};
+            saveCurrentPlayerState();
+            currentTask = 0;
+            renderCurrentTask();
+            updateProgress();
+        }
+    }
+    function tryUnlockWithAnyQR() {
+        const taskKey = `${currentPart}_${currentTask}`;
+        if (answerStatus[taskKey] !== true) { alert("Сначала решите шифр!"); return; }
+        if (scannedForTask[taskKey]) { alert("QR уже использован."); return; }
+        if (currentTask === 4 && currentPart === 2) {
+            document.getElementById("congratsModal").style.display = "flex";
+            scannedForTask[taskKey] = true;
+            saveCurrentPlayerState();
+            return;
+        }
+        if (currentTask === 4) { alert("Перейдите к следующей части."); return; }
+        const nextTaskIdx = currentTask + 1;
+        if (progress[currentPart] === nextTaskIdx) {
+            progress[currentPart] = nextTaskIdx + 1;
+            scannedForTask[taskKey] = true;
+            saveCurrentPlayerState();
+            renderCurrentTask();
+            updateProgress();
+            alert("✅ Следующее задание открыто!");
+        } else alert("Ошибка разблокировки.");
+    }
+    function startScanner() {
+        if (html5QrScanner) { alert("Сканер уже работает"); return; }
+        const scannerDiv = document.createElement("div");
+        scannerDiv.style.position = "fixed";
+        scannerDiv.style.bottom = "20px";
+        scannerDiv.style.left = "20px";
+        scannerDiv.style.right = "20px";
+        scannerDiv.style.background = "white";
+        scannerDiv.style.borderRadius = "30px";
+        scannerDiv.style.padding = "15px";
+        scannerDiv.style.zIndex = "999";
+        scannerDiv.style.border = "2px solid #f5e0c0";
+        scannerDiv.innerHTML = `<div style="display:flex; justify-content:space-between;"><span>📷 Наведите камеру на QR</span><button id="closeScanner" style="background:#f5e0c0; border:none; padding:5px 15px;">Закрыть</button></div><div id="qr-reader" style="width:100%; margin-top:10px;"></div>`;
+        document.body.appendChild(scannerDiv);
+        html5QrScanner = new Html5Qrcode("qr-reader");
+        html5QrScanner.start({ facingMode: "environment" }, { fps: 10, qrbox: 250 }, (decoded) => { tryUnlockWithAnyQR(); stopScanner(); scannerDiv.remove(); }, (err) => {});
+        document.getElementById("closeScanner").onclick = () => { stopScanner(); scannerDiv.remove(); };
+    }
+    function stopScanner() { if(html5QrScanner) { html5QrScanner.stop(); html5QrScanner = null; } }
+    function showPrintModal() {
+        const modal = document.getElementById("printModal");
+        const container = document.getElementById("qrPrintContainer");
+        container.innerHTML = "";
+        const dummyUrl = window.location.href.split('#')[0] + "#dummy";
+        for(let p=0;p<3;p++) for(let t=1;t<=5;t++) {
+            const div = document.createElement("div");
+            div.className = "qr-print-item";
+            div.innerHTML = `<h4>Часть ${p+1} · Задание ${t}</h4><div id="qr_${p}_${t}"></div>`;
+            container.appendChild(div);
+            setTimeout(() => { new QRCode(document.getElementById(`qr_${p}_${t}`), { text: dummyUrl, width: 160, height: 160 }); }, 10);
+        }
+        modal.style.display = "flex";
+    }
+    function updatePlayersListUI() {
+        const container = document.getElementById("playersList");
+        container.innerHTML = "";
+        for (let id in playersDB) {
+            const p = playersDB[id];
+            const div = document.createElement("div");
+            div.className = "player-item";
+            if (selectedPlayerId === id) div.classList.add("selected");
+            div.innerText = `${p.name || "Без имени"} (${id.substr(0,8)}...)`;
+            div.onclick = () => {
+                selectedPlayerId = id;
+                updatePlayersListUI();
+                loadPlayerDemo(id);
+            };
+            container.appendChild(div);
+        }
+    }
+    function loadPlayerDemo(id) {
+        const p = playersDB[id];
+        if (p) {
+            document.getElementById("demoName").innerText = p.name || "?";
+            const prog = p.progress || {0:1,1:1,2:1};
+            document.getElementById("demoPart").innerText = `${currentPart+1}`;
+            document.getElementById("demoTask").innerText = `${(prog[currentPart]||1)}/5`;
+            const taskData = tasksData[currentPart]?.[(prog[currentPart]||1)-1];
+            document.getElementById("demoRiddle").innerText = taskData ? taskData.riddle : "-";
+            document.getElementById("demoProgress").innerText = `${prog[currentPart]||1}/5`;
+        }
+    }
+    function escapeHtml(str) { return String(str).replace(/[&<>]/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;'})[m]); }
+    function toggleEditMode() {
+        if (currentRole !== 'organizer') return;
+        editMode = !editMode;
+        const btn = document.getElementById("editModeDrawerBtn");
+        if (editMode) {
+            btn.style.background = "#f1c40f";
+            btn.style.color = "#2c3e50";
+            btn.innerHTML = "✎ Выйти из редактирования";
+            alert("Режим редактирования включён. Нажмите на заголовок или шифр, чтобы изменить текст. Изменения сохранятся автоматически.");
+        } else {
+            btn.style.background = "#ffe0c4";
+            btn.style.color = "";
+            btn.innerHTML = "✎ Режим редактирования заданий";
+        }
+        renderCurrentTask();
+    }
+
+    function initAsPlayer(name) {
+        playerName = name;
+        currentRole = "player";
+        localStorage.setItem("quest_current_role", "player");
+        localStorage.setItem("quest_playerName", name);
+        let pid = localStorage.getItem("quest_current_playerId");
+        if (!pid || !playersDB[pid]) {
+            pid = "player_" + Date.now() + "_" + Math.random().toString(36).substr(2,6);
+            localStorage.setItem("quest_current_playerId", pid);
+            progress = {0:1,1:1,2:1};
+            answerStatus = {};
+            scannedForTask = {};
+            saveCurrentPlayerState();
+        } else {
+            progress = playersDB[pid].progress || {0:1,1:1,2:1};
+            answerStatus = playersDB[pid].answerStatus || {};
+            scannedForTask = playersDB[pid].scannedForTask || {};
+        }
+        document.getElementById("roleLabel").innerText = `Игрок: ${playerName}`;
+        document.getElementById("hamburgerBtn").style.display = "none";
+        document.getElementById("authScreen").style.display = "none";
+        document.getElementById("mainContainer").style.display = "block";
+        const playerBtns = document.getElementById("playerButtons");
+        playerBtns.innerHTML = `
+            <button id="playerHandbook" class="action-btn">📖 Справочник</button>
+            <button id="playerScanner" class="action-btn">📷 Сканер QR</button>
+            <button id="playerSync" class="action-btn">📲 Синхронизировать</button>
+        `;
+        document.getElementById("playerHandbook").onclick = () => document.getElementById("handbookModal").style.display = "flex";
+        document.getElementById("playerScanner").onclick = startScanner;
+        document.getElementById("playerSync").onclick = () => document.getElementById("importModal").style.display = "flex";
+        renderCurrentTask();
+        setInterval(() => { if (selectedPlayerId) checkAndShowTroll(); }, 2000);
+        makeFramesDraggable(false);
+    }
+
+    function initAsOrganizer() {
+        let pwd = prompt("Введите пароль организатора:");
+        if (pwd !== "50") { alert("Неверный пароль"); return; }
+        currentRole = "organizer";
+        editMode = false;
+        localStorage.setItem("quest_current_role", "organizer");
+        document.getElementById("roleLabel").innerText = "Организатор";
+        document.getElementById("hamburgerBtn").style.display = "flex";
+        document.getElementById("authScreen").style.display = "none";
+        document.getElementById("mainContainer").style.display = "block";
+        document.getElementById("playerButtons").innerHTML = "";
+        loadAllData();
+        renderCurrentTask();
+        updatePlayersListUI();
+        const drawer = document.getElementById("drawer");
+        document.getElementById("hamburgerBtn").onclick = () => drawer.classList.toggle("open");
+        document.addEventListener("click", (e) => {
+            if (!drawer.contains(e.target) && e.target !== document.getElementById("hamburgerBtn")) drawer.classList.remove("open");
+        });
+        document.getElementById("resetProgressDrawerBtn").onclick = resetProgress;
+        document.getElementById("editModeDrawerBtn").onclick = toggleEditMode;
+        document.getElementById("handbookDrawerBtn").onclick = () => document.getElementById("handbookModal").style.display = "flex";
+        document.getElementById("printQrDrawerBtn").onclick = showPrintModal;
+        document.getElementById("exportCodeDrawerBtn").onclick = () => document.getElementById("exportModal").style.display = "flex";
+        document.getElementById("trollPlayerBtn").onclick = () => {
+            if (!selectedPlayerId) { alert("Выберите игрока из списка!"); return; }
+            const msg = prompt("Введите сообщение для игрока (миньон-тролль):");
+            if (msg && msg.trim() !== "") sendMinionTroll(msg);
+            else alert("Сообщение не может быть пустым.");
+        };
+        document.getElementById("observerBtn").onclick = createObserverWindow;
+        makeFramesDraggable(true);
+        loadMinionPositions();
+    }
+
+    function changeRole() {
+        if (confirm("Сменить роль? Все несохранённые изменения будут потеряны.")) {
+            localStorage.removeItem("quest_current_role");
+            localStorage.removeItem("quest_current_playerId");
+            location.reload();
+        }
+    }
+
+    document.getElementById("enterPlayerBtn").onclick = () => {
+        const name = document.getElementById("playerNameInput").value.trim();
+        if (!name) { alert("Введите имя"); return; }
+        initAsPlayer(name);
+    };
+    document.getElementById("enterOrgBtn").onclick = initAsOrganizer;
+    document.getElementById("changeRoleBtn").onclick = changeRole;
+    document.getElementById("prevBtn").onclick = () => changeTask(-1);
+    document.getElementById("nextBtn").onclick = () => changeTask(1);
+    document.querySelectorAll(".tab").forEach(btn => btn.onclick = () => setPart(parseInt(btn.dataset.part)));
+    document.querySelectorAll(".close, .closeHandbook, .closePrint, .closeCongrats, .closeExport, .closeImport").forEach(btn => {
+        btn.onclick = () => btn.closest(".modal").style.display = "none";
+    });
+    document.getElementById("playMusicBtn").onclick = () => document.getElementById("birthdayAudio").play();
+    document.getElementById("genCodeBtn").onclick = () => {
+        const code = exportSettingsToCode();
+        const disp = document.getElementById("codeDisplay");
+        disp.innerText = code;
+        disp.style.display = "block";
+        navigator.clipboard.writeText(code).catch(()=>{});
+        alert("Код скопирован в буфер обмена!");
+    };
+    document.getElementById("applySyncBtn").onclick = () => {
+        const code = document.getElementById("syncCodeInput").value.trim().toUpperCase();
+        if (code.length !== 6) { alert("Введите 6-значный код"); return; }
+        importSettingsFromCode(code);
+        document.getElementById("importModal").style.display = "none";
+    };
+    loadMinionPositions();
+    loadAllData();
+    const savedRole = localStorage.getItem("quest_current_role");
+    if (savedRole === "player") {
+        const savedName = localStorage.getItem("quest_playerName");
+        if (savedName) initAsPlayer(savedName);
+        else document.getElementById("authScreen").style.display = "block";
+    } else if (savedRole === "organizer") {
+        initAsOrganizer();
+    } else {
+        document.getElementById("authScreen").style.display = "block";
+    }
+</script>
+</body>
+</html>
